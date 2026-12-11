@@ -1,0 +1,12 @@
+# Har 10 daqiqada serverni uyg'otib, eslatmalarni yuboradi (Render free uxlab qolmasin).
+# GitHub → Settings → Secrets → Actions: DIARY_URL (https://…onrender.com) va CRON_KEY.
+# Eslatma: rejalashtirilgan workflow faqat asosiy (default) branch'da ishlaydi. Aniqroq vaqt uchun cron-job.org tavsiya etiladi.
+name: diary-cron
+on:
+  schedule: [{ cron: "*/10 * * * *" }]
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS -m 60 -H "x-cron-key: ${{ secrets.CRON_KEY }}" "${{ secrets.DIARY_URL }}/api/cron" || true

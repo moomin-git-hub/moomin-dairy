@@ -1,0 +1,24 @@
+{
+  "name": "Moomin Diary — kundalik",
+  "short_name": "Moomin Diary",
+  "description": "Onlayn interaktiv kundalik: yozuvlar, rasm va video, AI savollari, Telegram bot.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FCF8F3",
+  "theme_color": "#5D4A9C",
+  "lang": "uz",
+  "categories": ["lifestyle", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Bugun", "url": "/#/", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Kalendar", "url": "/#/calendar", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

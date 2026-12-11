@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: moomin-diary
+    runtime: node
+    plan: free
+    branch: diary
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL          # Neon → Connection string
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ENC_KEY               # yozuvlarni shifrlash kaliti — nusxasini xavfsiz joyda saqlang!
+        generateValue: true
+      - key: CRON_KEY
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN    # @BotFather
+        sync: false
+      - key: GEMINI_API_KEY        # aistudio.google.com → API key
+        sync: false
+      - key: ADMIN_EMAILS          # o'z emailingiz (omborxona sozlamasi faqat sizga ko'rinadi)
+        sync: false
+      - key: SIGNUP_CLOSED         # 1 = faqat siz (birinchi hisobdan keyin ro'yxat yopiladi)
+        value: "0"
