@@ -103,7 +103,7 @@ const NAV = [["today", "Bugun", "edit_note"], ["calendar", "Kalendar", "calendar
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, ""), [p, qs] = h.split("?"), parts = p.split("/").filter(Boolean), q = new URLSearchParams(qs || "");
   if (parts[0] === "day" && /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || "")) return { name: "today", day: parts[1], q };
-  return { name: ["calendar", "gallery", "insights", "settings", "search", "book"].includes(parts[0]) ? parts[0] : "today", q };
+  return { name: ["calendar", "gallery", "insights", "settings", "search"].includes(parts[0]) ? parts[0] : "today", q };
 }
 function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 window.addEventListener("hashchange", () => render(true));
@@ -114,7 +114,7 @@ async function render(anim) {
   const top = r.name === "today" ? "today" : r.name;
   $$(".nav-i").forEach(b => b.classList.toggle("on", b.dataset.go === top));
   $(".fab-wrap").style.display = ["today", "calendar", "gallery"].includes(r.name) ? "" : "none";
-  const fn = { today: viewDay, calendar: viewCalendar, gallery: viewGallery, insights: viewInsights, settings: viewSettings, search: viewSearch, book: viewBook }[r.name];
+  const fn = { today: viewDay, calendar: viewCalendar, gallery: viewGallery, insights: viewInsights, settings: viewSettings, search: viewSearch }[r.name];
   const doIt = () => fn(r);
   if (anim && document.startViewTransition && !reduced) document.startViewTransition(doIt); else doIt();
   window.scrollTo({ top: 0 });
@@ -159,7 +159,8 @@ function topbar(title, { back, actions = "" } = {}) {
 async function viewDay(r) {
   const t = todayTz(), day = r.day && r.day <= t ? r.day : t;
   S.day = day;
-  topbar(day === t ? "Moomin Diary" : esc(relDay(day)), { back: day !== t });
+  topbar(day === t ? "Moomin Diary" : esc(relDay(day)), { back: day !== t, actions: `<button class="iconbtn" id="dayPdf" aria-label="PDF">${ic("picture_as_pdf")}</button>` });
+  $("#dayPdf").onclick = () => pdfSheet(day);
   const name = (S.me.user.name || "").split(" ")[0];
   const h = hourNow(), greet = h < 5 ? "Xayrli tun" : h < 11 ? "Xayrli tong" : h < 17 ? "Xayrli kun" : h < 22 ? "Xayrli kech" : "Xayrli tun";
   $("#main").innerHTML = `<div class="view" id="dayview">
@@ -840,19 +841,35 @@ function bindEntriesMediaOnly(root, list) {
 }
 
 /* ======================================================================
-   KITOB (pechat / PDF)
+   PDF KUNDALIK
    ====================================================================== */
-async function viewBook(r) {
-  topbar("Kundalik kitobi", { back: true, actions: `<button class="iconbtn" id="prt" aria-label="Chop etish / PDF">${ic("print")}</button>` });
-  const t = todayTz(), from = r.q.get("from") || t.slice(0, 4) + "-01-01", to = r.q.get("to") || t;
-  $("#main").innerHTML = `<div class="view"><div class="card no-print" style="margin:8px 0 16px"><div class="body-m muted">Davrni tanlang va «Chop etish» → «PDF sifatida saqlash».</div>
-    <div class="btn-row" style="margin-top:12px;align-items:center"><input type="date" id="bf" value="${from}" max="${t}"> — <input type="date" id="bt" value="${to}" max="${t}"><button class="btn tonal sm" id="bgo">Ko'rsatish</button></div></div><div id="book"><div class="sk" style="height:200px"></div></div></div>`;
-  $("#prt").onclick = () => print();
-  $("#bgo").onclick = () => go(`#/book?from=${$("#bf").value}&to=${$("#bt").value}`);
-  let items; try { items = (await api(`/entries?from=${from}&to=${to}&limit=1000`)).items.reverse(); } catch (e) { $("#book").innerHTML = errorState(e, () => viewBook(r)); return; }
-  const by = {}; items.forEach(e => (by[e.day] = by[e.day] || []).push(e));
-  $("#book").innerHTML = `<h1 class="display" style="margin:24px 0 4px">Moomin Diary</h1><div class="title-m muted">${esc(dayFull(from))} — ${esc(dayFull(to))} · ${items.length} yozuv</div>` +
-    Object.entries(by).map(([d, l]) => `<div class="book-day"><h2>${esc(dayFull(d))}</h2><div class="timeline">${l.map(e => entryHTML(e, 0, { readonly: true, full: true })).join("")}</div></div>`).join("");
+function pdfSheet(day) {
+  const t = todayTz(), d0 = day || t;
+  const opts = [["day", "Shu kun", dayFull(d0), "today"], ["month", "Shu oy", `${OY[+d0.slice(5, 7) - 1]} ${d0.slice(0, 4)}`, "calendar_view_month"], ["year", "Butun yil kitobi", `1-yanvar — ${dayLong(d0 > t ? t : d0)} ${d0.slice(0, 4)}`, "menu_book"], ["custom", "Boshqa davr", "Sanalarni tanlang", "date_range"]];
+  const sh = sheet({ title: "PDF kundalik", body: `<div class="list" id="pdfOpt">${opts.map(([k, l, s2, i], n) => `<label class="li"><span class="lead">${ic(i)}</span><span class="txt"><span class="t1">${l}</span><span class="t2">${esc(s2)}</span></span><input type="radio" name="pk" value="${k}" ${n === 0 ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--primary)"></label>`).join("")}</div>
+    <div id="pdfCustom" hidden class="btn-row" style="margin:12px 4px;align-items:center"><input type="date" id="pf" value="${d0.slice(0, 7)}-01" max="${t}"> — <input type="date" id="pt" value="${d0}" max="${t}"></div>
+    <div class="body-s muted" style="margin:12px 4px">Kitobda muqova, «yil piksellarda», bosiladigan mundarija va har kun alohida sahifadan bo'ladi.</div>
+    <div class="btn-row" style="margin-top:8px"><button class="btn filled" id="pdfGo">${ic("download")} Yuklab olish</button>${S.me.user.telegram && S.me.user.telegram.linked ? `<button class="btn tonal" id="pdfTg">${ic("send")} Telegramga</button>` : ""}</div>` });
+  const range = () => {
+    const k = $("input[name=pk]:checked").value;
+    if (k === "day") return { from: d0, to: d0, mode: "day" };
+    if (k === "month") { const [y, m] = d0.split("-").map(Number), last = iso(new Date(Date.UTC(y, m, 0, 12))); return { from: d0.slice(0, 7) + "-01", to: last > t ? t : last, mode: "book" }; }
+    if (k === "year") return { from: d0.slice(0, 4) + "-01-01", to: d0.slice(0, 4) === t.slice(0, 4) ? t : d0.slice(0, 4) + "-12-31", mode: "book" };
+    return { from: $("#pf").value, to: $("#pt").value, mode: "book" };
+  };
+  $$("input[name=pk]").forEach(r => r.onchange = () => { $("#pdfCustom").hidden = r.value !== "custom" || !r.checked; });
+  $("#pdfGo").onclick = async e => {
+    const b = e.currentTarget, q = range(); b.classList.add("busy");
+    try {
+      const res = await fetch(`/api/pdf?from=${q.from}&to=${q.to}&mode=${q.mode}`, { headers: { Authorization: "Bearer " + S.token } });
+      if (!res.ok) { let m = "PDF tayyorlanmadi"; try { m = (await res.json()).error || m; } catch (x) { /* */ } throw new Error(m); }
+      const blob = await res.blob(), cd = res.headers.get("content-disposition") || "", nm = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(cd) || [])[1] || "Moomin Diary.pdf");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nm; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      closeSheet(sh); snack(`PDF tayyor · ${res.headers.get("x-pdf-pages") || "?"} sahifa`);
+    } catch (x) { err(x); b.classList.remove("busy"); }
+  };
+  const tgb = $("#pdfTg"); if (tgb) tgb.onclick = async () => { tgb.classList.add("busy"); try { await api("/pdf/telegram", { method: "POST", body: { day: d0 } }); closeSheet(sh); snack("Telegramga yuborildi: kun PDF'i va yil kitobi"); } catch (x) { err(x); tgb.classList.remove("busy"); } };
 }
 
 /* ======================================================================
@@ -872,6 +889,7 @@ async function viewSettings(r) {
     <section class="section"><div class="sec-h"><h2>Eslatmalar (Telegram)</h2></div><div class="list">
       <div class="li"><span class="lead">${ic("bedtime")}</span><span class="txt"><span class="t1">Kechki savollar</span><span class="t2">Kayfiyat → 3 savol → tayyor yozuv</span></span><input type="time" id="sRem" value="${esc(s.reminder || "")}" style="border:0;background:var(--sc-high);border-radius:12px;padding:8px;height:44px"></div>
       <div class="li"><span class="lead">${ic("wb_sunny")}</span><span class="txt"><span class="t1">Tonggi niyat va xotira</span><span class="t2">«Bir yil oldin bugun»</span></span><input type="time" id="sMor" value="${esc(s.morning || "")}" style="border:0;background:var(--sc-high);border-radius:12px;padding:8px;height:44px"></div>
+      <div class="li"><span class="lead">${ic("picture_as_pdf")}</span><span class="txt"><span class="t1">Har kungi PDF</span><span class="t2">Kun PDF'i + oldingi kunlar bilan butun kundalik kitobi</span></span><input type="time" id="sPdfT" value="${esc(s.pdf === undefined ? "23:50" : s.pdf || "")}" style="border:0;background:var(--sc-high);border-radius:12px;padding:8px;height:44px"></div>
       <label class="li"><span class="lead">${ic("calendar_view_week")}</span><span class="txt"><span class="t1">Haftalik AI tahlil</span><span class="t2">Yakshanba kechqurun</span></span><span class="switch"><input type="checkbox" id="sWeek" ${s.weekly ? "checked" : ""}><i></i></span></label>
       <label class="li"><span class="lead">${ic("forum")}</span><span class="txt"><span class="t1">Kun savollari</span><span class="t2">Bugun sahifasida va botda</span></span><span class="switch"><input type="checkbox" id="sQ" ${s.questions !== false ? "checked" : ""}><i></i></span></label>
     </div></section>
@@ -892,7 +910,7 @@ async function viewSettings(r) {
     </div>${S.me.encryption ? `<div class="body-s muted" style="margin:8px 8px 0">${ic("lock", "fill")} Yozuvlaringiz serverda shifrlangan holda saqlanadi.</div>` : `<div class="body-s" style="margin:8px;color:var(--error)">Serverda ENC_KEY yo'q — yozuvlar shifrlanmagan.</div>`}</section>
 
     <section class="section"><div class="sec-h"><h2>Ma'lumotlar</h2></div><div class="list">
-      <a class="li" href="#/book"><span class="lead">${ic("menu_book")}</span><span class="txt"><span class="t1">Kundalik kitobi (PDF)</span><span class="t2">Tanlangan davrni chop etish yoki PDF qilish</span></span></a>
+      <button class="li" id="sPdf"><span class="lead">${ic("menu_book")}</span><span class="txt"><span class="t1">Kundalik kitobi (PDF)</span><span class="t2">Kun, oy, yil yoki istalgan davr — muqova va mundarija bilan</span></span></button>
       <button class="li" id="sExp"><span class="lead">${ic("download")}</span><span class="txt"><span class="t1">Zaxira nusxa (JSON)</span><span class="t2">Barcha yozuvlar va kunlar</span></span></button>
       <button class="li" id="sOut"><span class="lead" style="background:var(--error-container);color:var(--on-error-container)">${ic("logout")}</span><span class="txt t1">Chiqish</span></button>
     </div></section>
@@ -902,6 +920,7 @@ async function viewSettings(r) {
   $("#sName").onchange = e => patchMe({ name: e.target.value });
   $("#sRem").onchange = e => patchMe({ settings: { reminder: e.target.value || null } });
   $("#sMor").onchange = e => patchMe({ settings: { morning: e.target.value || null } });
+  $("#sPdfT").onchange = e => patchMe({ settings: { pdf: e.target.value || null } });
   $("#sWeek").onchange = e => patchMe({ settings: { weekly: e.target.checked } });
   $("#sQ").onchange = e => patchMe({ settings: { questions: e.target.checked } });
   $("#sAbout").onchange = e => patchMe({ settings: { about: e.target.value } });
@@ -910,6 +929,7 @@ async function viewSettings(r) {
   const bio = $("#sBio"); if (bio) bio.onclick = bioToggle;
   $("#sPass").onclick = passChange;
   $("#sOutAll").onclick = async () => { if (!confirm("Boshqa barcha qurilmalardan chiqilsinmi?")) return; try { const r2 = await api("/auth/logout-all", { method: "POST" }); S.token = r2.token; LS.set("md_token", r2.token); snack("Boshqa qurilmalardan chiqildi"); } catch (e) { err(e); } };
+  $("#sPdf").onclick = () => pdfSheet();
   $("#sExp").onclick = async () => { try { const j = await api("/export"); const b = new Blob([JSON.stringify(j, null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `moomin-diary-${todayTz()}.json`; a.click(); } catch (e) { err(e); } };
   $("#sOut").onclick = () => { if (confirm("Hisobdan chiqasizmi?")) logout(); };
   paintLinks(); paintTg(); paintMcp();

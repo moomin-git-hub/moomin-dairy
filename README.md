@@ -8,6 +8,7 @@ Har kuningiz bir sahifa bo'ladi: yozuvlar, rasm va video, ovozli yozuvlar, kayfi
 | **Server** (`server.js`) | Node.js + Express + Postgres (Neon). Yozuv matnlari AES-256-GCM bilan shifrlanadi (`ENC_KEY`) |
 | **Telegram bot** (`bot.js`) | Matn, rasm, video, albom va ovozni kundalikka yozadi. Kechki «kayfiyat → 3 savol → tayyor yozuv» oqimi. Buyruqlar: /bugun /xotira /hafta. Mini App ichida parolsiz kirish |
 | **MCP** (`routes/mcp.js`) | `https://<server>/mcp/dia_…`: get_day, list_entries, add_entry, set_day, diary_stats, on_this_day, linked_stats… |
+| **PDF kundalik** (`lib/pdf.js`) | Har kuni (standart 23:50) bot ikkita fayl yuboradi: shu kunning PDF'i va oldingi kunlar ham kirgan «Moomin Diary 2026» yil kitobi (muqova, yil piksellarda, bosiladigan mundarija). Ilovadan ham yuklab olish mumkin: kun, oy, yil yoki istalgan davr |
 | **Ulangan ilovalar** (`lib/links.js`) | Hisob (MCP kaliti `hsb_…` yoki ulash kaliti `hb_…`), Vaqt Banki va Mo'min (LINK API) |
 
 ## Rasm va video qayerda saqlanadi
@@ -49,5 +50,7 @@ TEST_DATABASE_URL=postgres://localhost/diary_test npm test
 ```
 
 `src/app.js`, `src/styles.css` yoki `src/sw.js` o'zgarsa, `npm run build` ni ishga tushiring. Versiyani `package.json` da ko'taring, shunda foydalanuvchilarda «Yangi versiya tayyor» chiqadi.
+
+PDF shriftlari: Literata va Roboto (`fonts/`, SIL Open Font License / Apache 2.0).
 
 © Normo'min Boynazarov

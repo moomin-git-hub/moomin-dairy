@@ -14,6 +14,7 @@ const links = require("./lib/links");
 const ai = require("./lib/ai");
 const { today, addDays, dayLabel, MOOD_EMOJI, MOODS, partsIn } = require("./lib/util");
 const { esc, send } = tg;
+const pdf = require("./lib/pdf");
 
 const GROUP_MIN = 10;                    // shu daqiqa ichidagi xabarlar bitta yozuvga qo'shiladi
 let me = null, mode = "off", pollOffset = 0, polling = false;
@@ -48,7 +49,10 @@ const HELP = () => `📔 <b>Moomin Diary</b> — kundaligingiz Telegramda ham.
 /kayfiyat — bugungi kayfiyat
 /xotira — «bir yil oldin bugun» va eski xotiralar
 /hafta — oxirgi 7 kun AI tahlili
+/pdf — bugungi kun PDF + butun kundalik kitobi
+/kitob — yil kitobi (/kitob oy — shu oy)
 /eslatma 22:00 — kechki eslatma vaqti (/eslatma_off — o'chirish)
+/pdf_vaqt 23:50 — har kungi PDF vaqti (/pdf_off — o'chirish)
 /ilova — ilovani ochish`;
 
 /* ---------- asosiy ishlovchi (har bir chat uchun navbat — albom qismlari bir-birini bosib ketmasin) ---------- */
@@ -80,6 +84,17 @@ async function handleOne(u) {
     if (/^\/savol/i.test(text)) return startQA(user, chat, today(user.tz), { askMood: false });
     if (/^\/xotira/i.test(text)) return cmdMemories(user, chat);
     if (/^\/hafta/i.test(text)) return cmdWeek(user, chat);
+    const pv = /^\/pdf_(vaqt|off)(?:@\w+)?(?:\s+(\d{1,2})(?::(\d{2}))?)?/i.exec(text);
+    if (pv) {
+      if (pv[1] === "off") { await store.setSettings(user.id, { pdf: null }); return send(chat, "🔕 Har kungi PDF o'chirildi. Qayta yoqish: /pdf_vaqt 23:50"); }
+      if (!pv[2]) return send(chat, `Har kungi PDF vaqti: <b>${esc(pdfTime(user) || "o'chiq")}</b>\nO'zgartirish: /pdf_vaqt 23:50`);
+      const v = `${String(Math.min(23, +pv[2])).padStart(2, "0")}:${String(Math.min(59, +(pv[3] || 0))).padStart(2, "0")}`;
+      await store.setSettings(user.id, { pdf: v }); return send(chat, `📔 Har kuni <b>${v}</b> da kun PDF'i va butun kundalik kitobini yuboraman.`);
+    }
+    const pd = /^\/pdf(?:@\w+)?(?:\s+(\d{4}-\d{2}-\d{2}))?\s*$/i.exec(text);
+    if (pd) return sendPdfs(user, chat, pd[1] || today(user.tz), { force: true });
+    const kb0 = /^\/kitob(?:@\w+)?(?:\s+(oy|yil|hammasi))?/i.exec(text);
+    if (kb0) return sendBook(user, chat, (kb0[1] || "yil").toLowerCase());
     const es = /^\/eslatma(_off)?(?:@\w+)?(?:\s+(\d{1,2})(?::(\d{2}))?)?/i.exec(text);
     if (es) {
       if (es[1]) { await store.setSettings(user.id, { reminder: null }); return send(chat, "🔕 Kechki eslatma o'chirildi. Qayta yoqish: /eslatma 22:00"); }
@@ -307,6 +322,40 @@ async function cmdWeek(user, chat) {
   for (const p of parts.slice(1)) await send(chat, p);
 }
 
+/* ---------- PDF kundalik ---------- */
+const pdfTime = u => { const s = u.settings || {}; return s.pdf === undefined ? "23:50" : s.pdf; };
+const appBase = () => publicBase();
+async function hasContent(uid, day) { const c = (await store.calendar(uid, day, day))[0]; return !!(c && (c.n || c.mood || c.media)); }
+async function sendPdfs(user, chat, day, { force = false } = {}) {
+  if (!force && !(await hasContent(user.id, day))) return false;
+  await tg.call("sendChatAction", { chat_id: chat, action: "upload_document" }).catch(() => {});
+  const year = day.slice(0, 4);
+  const [d, book] = await Promise.all([
+    pdf.build(user.id, { from: day, to: day, mode: "day", full: true, appUrl: appBase() }),
+    pdf.build(user.id, { from: year + "-01-01", to: day, mode: "book", title: "Moomin Diary " + year, appUrl: appBase() })
+  ]);
+  let bk = book, label = `«Moomin Diary ${year}» kitobi`;
+  if (book.buf.length > 48 * 1048576) {          // Telegram 50 MB chegarasi — oylik kitobga o'tamiz
+    bk = await pdf.build(user.id, { from: day.slice(0, 7) + "-01", to: day, mode: "book", title: `Moomin Diary · ${OY(day)}`, appUrl: appBase() });
+    label = `«${OY(day)}» kitobi (yillik kitob 50 MB dan oshdi)`;
+  }
+  const pg = (bk.toc.find(t => t.day === day) || {}).page;
+  const files = [{ buf: d.buf, name: `${day} — ${dayLabel(day).split(",")[0]}.pdf`, mime: "application/pdf" }];
+  if (bk.days) files.push({ buf: bk.buf, name: bk.name, mime: "application/pdf" });
+  await tg.sendDocuments(chat, files, `📔 <b>${esc(dayLabel(day))}</b> kundaligi${bk.days ? `\n📚 ${esc(label)}: ${bk.days} kun, ${bk.pages} sahifa${pg ? ` · bu kun ${pg}-sahifada` : ""}` : ""}`);
+  return true;
+}
+const OY = day => `${require("./lib/util").OYLAR[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
+async function sendBook(user, chat, kind) {
+  const t = today(user.tz);
+  await tg.call("sendChatAction", { chat_id: chat, action: "upload_document" }).catch(() => {});
+  const o = kind === "oy" ? { from: t.slice(0, 7) + "-01", title: `Moomin Diary · ${OY(t)}` } : kind === "hammasi" ? { from: "2000-01-01", title: "Moomin Diary" } : { from: t.slice(0, 4) + "-01-01", title: "Moomin Diary " + t.slice(0, 4) };
+  const b = await pdf.build(user.id, { ...o, to: t, mode: "book", appUrl: appBase() });
+  if (!b.days) return send(chat, "Bu davrda hali yozuv yo'q.");
+  if (b.buf.length > 49 * 1048576) return send(chat, "Kitob 50 MB dan katta chiqdi — /kitob oy bilan oylik kitobni oling yoki ilovadan yuklab oling.");
+  return tg.sendDocuments(chat, [{ buf: b.buf, name: b.name, mime: "application/pdf" }], `📚 <b>${esc(o.title)}</b> · ${b.days} kun, ${b.pages} sahifa`);
+}
+
 /* ---------- omborxona kanali ---------- */
 async function onChannelPost(p) {
   const text = String(p.text || "").trim();
@@ -320,6 +369,7 @@ async function onChannelPost(p) {
 
 /* ---------- vaqtli ishlar (cron har 5-15 daqiqada chaqiradi) ---------- */
 async function wasSent(uid, what, day) { const r = await db.query("INSERT INTO sent_log(user_id,what,day) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [uid, what, day]); return r.rowCount === 0; }
+const unSent = (uid, what, day) => db.query("DELETE FROM sent_log WHERE user_id=$1 AND what=$2 AND day=$3", [uid, what, day]).catch(() => {});
 const minutes = hm => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + m; };
 async function tick() {
   const users = await db.all("SELECT * FROM users");
@@ -340,6 +390,13 @@ async function tick() {
         const mem = await store.onThisDay(u.id, p.day);
         await send(u.tg_chat_id, `☀️ <b>Xayrli tong!</b> ${esc(dayLabel(p.day))}\nBugun uchun bitta niyatingizni yozib qo'ying.${mem.length ? `\n\n🕰 ${esc(mem[0].label)}: ${esc(((mem[0].entries[0] || {}).title || (mem[0].entries[0] || {}).body || "").slice(0, 200))}` : ""}`).catch(() => {});
         done.push(`morning:${u.id}`);
+      }
+      const pt = pdfTime(u);
+      if (pt) {
+        if (now >= minutes(pt) && !(await wasSent(u.id, "pdf", p.day))) { if (await sendPdfs(u, u.tg_chat_id, p.day).catch(e => { console.warn("[pdf]", e.message); unSent(u.id, "pdf", p.day); return false; })) done.push(`pdf:${u.id}`); }
+        // server uxlab qolgan bo'lsa — kechagi PDF ertalabgacha yetkaziladi
+        const y = addDays(p.day, -1);
+        if (p.hour < 6 && minutes(pt) > now && !(await wasSent(u.id, "pdf", y))) { if (await sendPdfs(u, u.tg_chat_id, y).catch(e => { console.warn("[pdf]", e.message); unSent(u.id, "pdf", y); return false; })) done.push(`pdf-y:${u.id}`); }
       }
       if (s.weekly && p.wd === "Sun" && now >= 20 * 60 && !(await wasSent(u.id, "weekly", p.day))) { await cmdWeek(u, u.tg_chat_id).catch(() => {}); done.push(`weekly:${u.id}`); }
     } catch (e) { console.warn("[tick]", u.id, e.message); }
@@ -362,7 +419,7 @@ async function start(app) {
     await tg.call("setMyCommands", { commands: [
       { command: "bugun", description: "Bugungi kun xulosasi" }, { command: "savol", description: "AI savollari → tayyor yozuv" },
       { command: "kayfiyat", description: "Bugungi kayfiyat" }, { command: "xotira", description: "Bir yil oldin bugun" },
-      { command: "hafta", description: "Haftalik AI tahlil" }, { command: "eslatma", description: "Kechki eslatma vaqti" }, { command: "ilova", description: "Ilovani ochish" }] }).catch(() => {});
+      { command: "hafta", description: "Haftalik AI tahlil" }, { command: "pdf", description: "Bugungi PDF + kundalik kitobi" }, { command: "kitob", description: "Yil kitobi (PDF)" }, { command: "eslatma", description: "Kechki eslatma vaqti" }, { command: "ilova", description: "Ilovani ochish" }] }).catch(() => {});
     if (base) {
       await tg.call("setWebhook", { url: `${base}/tg/${secret}`, secret_token: secret, allowed_updates: ["message", "callback_query", "channel_post"], drop_pending_updates: false });
       await tg.call("setChatMenuButton", { menu_button: { type: "web_app", text: "Kundalik", web_app: { url: base + "/" } } }).catch(() => {});
@@ -382,4 +439,4 @@ async function poll() {
   polling = false;
 }
 
-module.exports = { start, tick, handleUpdate, botInfo, vaultCode, hookSecret };
+module.exports = { start, tick, handleUpdate, botInfo, vaultCode, hookSecret, sendPdfs };

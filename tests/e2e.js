@@ -30,6 +30,8 @@ async function j(path, opt = {}, tok) { const r = await fetch(B + path, { ...opt
     assert.equal((await j("/mcp/dia_" + "x".repeat(40), { method: "POST", body: "{}" })).st, 401);
     const s = await j("/api/stats", {}, T); assert.equal(s.b.streak, 1);
     const tgl = await j("/api/telegram", {}, T); assert.ok(tgl.b.link);
+    const pr = await fetch(`${B}/api/pdf?from=${day.slice(0, 4)}-01-01&to=${day}`, { headers: { authorization: "Bearer " + T } });
+    assert.equal(pr.headers.get("content-type"), "application/pdf"); assert.equal((await pr.arrayBuffer()).slice(0, 4).byteLength, 4);
     console.log("✓ hamma tekshiruvlar o'tdi");
   } catch (e) { console.error("✗", e); process.exitCode = 1; }
   srv.kill(); fakeTg.kill();

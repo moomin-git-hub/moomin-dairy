@@ -62,6 +62,7 @@ r.patch("/me", wrap(async (req, res) => {
     if (B.weekly !== undefined) s.weekly = !!B.weekly;
     if (B.about !== undefined) s.about = String(B.about || "").slice(0, 1500);
     if (B.questions !== undefined) s.questions = !!B.questions;
+    if (B.pdf !== undefined) s.pdf = /^\d{2}:\d{2}$/.test(B.pdf) ? B.pdf : null;
     await store.setSettings(req.uid, s);
   }
   const u = await db.one("SELECT * FROM users WHERE id=$1", [req.uid]);
@@ -252,6 +253,28 @@ async function isAdmin(uid) {
   const first = await db.one("SELECT min(id) AS id FROM users");
   return first && +first.id === +uid;
 }
+
+/* ===================== PDF ===================== */
+r.get("/pdf", wrap(async (req, res) => {
+  const t = today(await store.tzOf(req.uid));
+  const to = ISO.test(req.query.to || "") ? req.query.to : t, from = ISO.test(req.query.from || "") ? req.query.from : to.slice(0, 4) + "-01-01";
+  if (from > to) return bad(res, "Sana oralig'i noto'g'ri");
+  const mode = req.query.mode === "day" || from === to ? "day" : "book";
+  const base = String(process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+  const title = mode === "book" ? (from.slice(0, 4) === to.slice(0, 4) && from.endsWith("-01-01") ? "Moomin Diary " + from.slice(0, 4) : "Moomin Diary") : undefined;
+  const b = await require("../lib/pdf").build(req.uid, { from, to, mode, full: mode === "day", title, appUrl: base });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(b.name)}`);
+  res.setHeader("X-Pdf-Pages", b.pages); res.setHeader("X-Pdf-Days", b.days);
+  res.end(b.buf);
+}));
+r.post("/pdf/telegram", wrap(async (req, res) => {
+  const u = await db.one("SELECT * FROM users WHERE id=$1", [req.uid]);
+  if (!u.tg_chat_id) return bad(res, "Avval Telegramni ulang");
+  const day = ISO.test(req.body.day || "") ? req.body.day : today(u.tz);
+  await require("../bot").sendPdfs(u, u.tg_chat_id, day, { force: true });
+  res.json({ ok: true });
+}));
 
 /* ===================== eksport ===================== */
 r.get("/export", wrap(async (req, res) => {
